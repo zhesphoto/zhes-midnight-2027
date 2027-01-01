@@ -2154,6 +2154,7 @@ function frame(ms){
    while(acc>=1/ticksPerSecond){tick(1/ticksPerSecond);acc-=1/ticksPerSecond}
    Snd.update(g.mode==='ride'?g.speed/200:0);
  }
+ if(reportVisit){try{reportVisit()}catch{reportVisit=null}}
  render();requestAnimationFrame(frame)
 }
 const mapKeys={KeyA:'left',ArrowLeft:'left',KeyD:'right',ArrowRight:'right',ArrowUp:'up',KeyW:'up',ArrowDown:'down',KeyS:'down',Space:'jump',KeyX:'act',Enter:'enter',KeyR:'replay',Digit1:'n0',Digit2:'n1',Digit3:'n2',Digit4:'n3',Numpad1:'n0',Numpad2:'n1',Numpad3:'n2',Numpad4:'n3'};
@@ -2252,6 +2253,52 @@ function suspend(){release();if(isLive()&&!paused)togglePause()}
 window.addEventListener('blur',suspend);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)suspend()});
 document.addEventListener('contextmenu',e=>e.preventDefault());
+// Cumulative counters for one document. No player ID or persistent browser state.
+function startVisit(url){
+ if(location.origin!=='https://zhesphoto.github.io'||!location.pathname.startsWith('/zhes-midnight-2027/')||!document.addEventListener||
+    typeof fetch!=='function'||typeof globalThis.crypto?.randomUUID!=='function')return;
+ const visit=crypto.randomUUID();
+ let visible=false,active=false,last=performance.now(),sent=-Infinity;
+ let viewMs=0,playMs=0;
+ function count(){
+   const now=performance.now(),dt=Math.max(0,now-last);
+   last=now;
+   if(visible){
+     viewMs+=dt;
+     if(active)playMs+=dt
+   }
+   return now
+ }
+ function send(){
+   sent=count();
+   const body=JSON.stringify({visit,seconds:Math.round(viewMs/1000),playing:Math.round(playMs/1000)});
+   // A delayed message cannot overwrite a newer (larger) duration on the server.
+   try{fetch(url,{method:'POST',mode:'cors',credentials:'omit',referrerPolicy:'no-referrer',
+     redirect:'error',cache:'no-store',keepalive:true,body}).catch(()=>{})}catch{}
+ }
+ function change(show){
+   if(show===visible)return;
+   count();visible=show;active=show&&isLive()&&!paused;
+   send()
+ }
+ const check=()=>change(document.visibilityState==='visible'&&!document.prerendering);
+ document.addEventListener('visibilitychange',check);
+ document.addEventListener('prerenderingchange',check);
+ window.addEventListener('pagehide',()=>change(false));
+ window.addEventListener('pageshow',check);
+ window.addEventListener('online',()=>{if(visible)send()});
+ check();
+ return ()=>{
+   if(!visible)return;
+   const now=count(),playing=isLive()&&!paused;
+   if(active!==playing||now-sent>=10000){
+     active=playing;send()
+   }
+ }
+}
+
+let reportVisit;
+try{reportVisit=startVisit("https://zhes-midnight-visits.deftoasis704136.chatgpt.site/v1/visit")}catch{}
 syncDeck();requestAnimationFrame(frame)
 
 })();
